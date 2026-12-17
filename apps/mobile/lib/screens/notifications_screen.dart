@@ -126,6 +126,7 @@ class NotificationTile extends StatelessWidget {
         fontWeight: n.unread ? FontWeight.w700 : FontWeight.w600);
     final (verb, subject) = switch (n.type) {
       'comment' => (' commented on ', n.sessionName ?? 'a recording'),
+      'mention' => (' mentioned you on ', n.sessionName ?? 'a recording'),
       'join' => (' joined ', n.groupName),
       'request' => (' asked to join ', n.groupName),
       _ => (' started ', n.sessionName ?? 'a session'),

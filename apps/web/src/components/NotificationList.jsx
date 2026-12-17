@@ -24,7 +24,9 @@ export function NotificationList({ notifications }) {
             />
             <span className="notif-text">
               <NotificationText notification={n} />
-              {n.type === "comment" && <span className="notif-quote">"{n.comment.body}"</span>}
+              {(n.type === "comment" || n.type === "mention") && (
+                <span className="notif-quote">"{n.comment.body}"</span>
+              )}
             </span>
             <span className="notif-time">{timeAgo(n.at)}</span>
           </button>
@@ -40,6 +42,13 @@ function NotificationText({ notification: n }) {
     return (
       <span>
         {actor} commented on <strong>{n.session.name}</strong>
+      </span>
+    );
+  }
+  if (n.type === "mention") {
+    return (
+      <span>
+        {actor} mentioned you on <strong>{n.session.name}</strong>
       </span>
     );
   }
