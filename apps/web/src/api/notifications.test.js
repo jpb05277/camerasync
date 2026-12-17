@@ -25,6 +25,12 @@ describe("notificationLink", () => {
     expect(notificationLink({ type: "join", group })).toBe("/groups/ucf%20cheer");
   });
 
+  it("opens the recording for a mention", () => {
+    expect(notificationLink({ type: "mention", group, session: { id: "abc123" } })).toBe(
+      "/watch/abc123"
+    );
+  });
+
   it("sends a live practice to Record so it can be joined, a finished one to its recording", () => {
     const session = (status) => ({ type: "session", group, session: { id: "abc123", status } });
     expect(notificationLink(session("active"))).toBe("/record");

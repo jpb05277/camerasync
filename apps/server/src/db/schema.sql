@@ -188,6 +188,19 @@ DROP INDEX IF EXISTS session_notes_session_idx;
 CREATE INDEX IF NOT EXISTS session_notes_recording_idx
     ON session_notes (session_id, started_at_ms, note_id);
 
+-- People a note @mentions: they get a "mentioned you" notification. The web
+-- app inserts "@<name>" into the note and sends the ids; mention_text is that
+-- name as written, so the mention still reads right after a rename.
+CREATE TABLE IF NOT EXISTS session_note_mentions (
+    note_id INTEGER NOT NULL REFERENCES session_notes(note_id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    mention_text TEXT NOT NULL,
+    PRIMARY KEY (note_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS session_note_mentions_user_idx
+    ON session_note_mentions (user_id);
+
 -- One row per recording in a session, numbered in the order they were first
 -- seen (the host's start command, or the first saved video for a start time
 -- the server never announced, such as a manual shutter tap on a phone).

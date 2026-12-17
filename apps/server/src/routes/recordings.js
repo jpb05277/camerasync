@@ -32,6 +32,7 @@ import { ensureRecordingNumber, isRecordingDeleted } from "../recordings/numberi
 import { START_OFFSET_UPSERT_SQL, startClock, startOffsetMs } from "../recordings/startOffset.js";
 import { STAGES, progressFor, reportProgress } from "../recordings/uploadProgress.js";
 import { startOffsetFromBeep, startOffsetFromEndBeep } from "../recordings/syncBeep.js";
+import { mentionableMembers, mentionsJsonSql, pickMentions, saveMentions } from "../recordings/mentions.js";
 
 export const recordingsRouter = Router();
 const SOCKET_STATUSES = new Set(['recording', 'stopped']);
@@ -564,8 +565,23 @@ function publicNote(row, viewerId, viewerRole) {
     videoTimeMs: Number(row.video_time_ms),
     author: row.display_name || "Unnamed member",
     canDelete: canDeleteNote(row, viewerId, viewerRole),
+    // The people mentioned with "@", as [{ id, name }].
+    mentions: (row.mentions ?? []).map((m) => ({ id: Number(m.id), name: m.name })),
   };
 }
+
+// who can be @mentioned in the session's comments (see recordings/mentions.js)
+recordingsRouter.get("/sessions/:id/mentionable", requireAuth, async (req, res, next) => {
+  try {
+    const role = await getSessionRole(req.params.id, req.user.id);
+    if (!role) {
+      return res.status(404).json({ error: "Session not found." });
+    }
+    res.json({ members: await mentionableMembers(req.params.id, req.user.id) });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // lists one recording's notes for members of the session's group
 recordingsRouter.get("/sessions/:id/notes", requireAuth, async (req, res, next) => {
@@ -580,7 +596,7 @@ recordingsRouter.get("/sessions/:id/notes", requireAuth, async (req, res, next) 
     }
     const { rows } = await pool.query(
       `SELECT n.note_id, n.body, n.video_time_ms, n.user_id, rs.group_id, rs.created_by,
-              u.display_name, g.owner_id, gm.role
+              u.display_name, g.owner_id, gm.role, ${mentionsJsonSql("n")} AS mentions
        FROM session_notes n
        JOIN recording_sessions rs ON rs.id = n.session_id
        LEFT JOIN groups g ON g.group_id = rs.group_id
@@ -597,7 +613,8 @@ recordingsRouter.get("/sessions/:id/notes", requireAuth, async (req, res, next) 
   }
 });
 
-// adds a note at a point in one of the session's recordings
+// adds a note at a point in one of the session's recordings, with the ids of
+// anyone it @mentions in `mentions`
 recordingsRouter.post("/sessions/:id/notes", requireAuth, async (req, res, next) => {
   const body = String(req.body?.body ?? "").trim();
   const startedAt = Number(req.body?.startedAt);
@@ -619,11 +636,26 @@ recordingsRouter.post("/sessions/:id/notes", requireAuth, async (req, res, next)
     if (!atLeast(role, "member")) {
       return res.status(403).json({ error: "Viewers can't leave notes." });
     }
-    await pool.query(
-      `INSERT INTO session_notes (session_id, started_at_ms, user_id, body, video_time_ms)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [req.params.id, startedAt, req.user.id, body, videoTimeMs]
-    );
+    const mentions = Array.isArray(req.body?.mentions) && req.body.mentions.length > 0
+      ? pickMentions(body, req.body.mentions, await mentionableMembers(req.params.id, req.user.id))
+      : [];
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query(
+        `INSERT INTO session_notes (session_id, started_at_ms, user_id, body, video_time_ms)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING note_id`,
+        [req.params.id, startedAt, req.user.id, body, videoTimeMs]
+      );
+      await saveMentions(client, rows[0].note_id, mentions);
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
     res.status(201).json({ ok: true });
   } catch (err) {
     next(err);

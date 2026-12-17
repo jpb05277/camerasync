@@ -270,12 +270,19 @@ export async function getSessionNotes(id, startedAt) {
   return data.notes;
 }
 
-// adds a note at a point in that recording
-export async function createSessionNote(id, startedAt, body, videoTimeMs) {
+// adds a note at a point in that recording; mentions = ids of the people it
+// @mentions (they get a notification)
+export async function createSessionNote(id, startedAt, body, videoTimeMs, mentions = []) {
   await request(`/api/recordings/sessions/${encodeURIComponent(id)}/notes`, {
     method: "POST",
-    body: JSON.stringify({ startedAt, body, videoTimeMs }),
+    body: JSON.stringify({ startedAt, body, videoTimeMs, mentions }),
   });
+}
+
+// the people who can be @mentioned in a session's comments: [{ id, name }]
+export async function getMentionable(id) {
+  const data = await request(`/api/recordings/sessions/${encodeURIComponent(id)}/mentionable`);
+  return data.members;
 }
 
 export async function deleteSessionNote(id, noteId) {

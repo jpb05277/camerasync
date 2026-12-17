@@ -22,8 +22,9 @@ class AppNotification {
 
   final String id;
 
-  /// 'comment', 'join', 'request' (someone asked to join; only the group's
-  /// admins get these) or 'session'.
+  /// 'comment', 'mention' (a comment that @mentions the user), 'join',
+  /// 'request' (someone asked to join; only the group's admins get these) or
+  /// 'session'.
   final String type;
   final DateTime at;
 

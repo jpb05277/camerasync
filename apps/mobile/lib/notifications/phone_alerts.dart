@@ -128,7 +128,8 @@ class PhoneAlerts {
 bool wanted(AppNotification n, Map<String, bool> prefs) {
   if (prefs['push'] == false) return false;
   final kind = switch (n.type) {
-    'comment' => 'comments',
+    // Mentions go with the comments switch, as on the server.
+    'comment' || 'mention' => 'comments',
     // Requests to join go with the joins switch, as on the server.
     'join' || 'request' => 'joins',
     _ => 'sessions',
@@ -138,6 +139,7 @@ bool wanted(AppNotification n, Map<String, bool> prefs) {
 
 String alertTitle(AppNotification n) => switch (n.type) {
       'comment' => '${n.actorName} commented on ${n.sessionName ?? 'a recording'}',
+      'mention' => '${n.actorName} mentioned you on ${n.sessionName ?? 'a recording'}',
       'join' => '${n.actorName} joined ${n.groupName}',
       'request' => '${n.actorName} asked to join ${n.groupName}',
       _ => n.isLivePractice
@@ -146,7 +148,7 @@ String alertTitle(AppNotification n) => switch (n.type) {
     };
 
 String? alertBody(AppNotification n) => switch (n.type) {
-      'comment' => '"${n.commentBody}"',
+      'comment' || 'mention' => '"${n.commentBody}"',
       'request' => "Approve or decline it on the group's page.",
       _ => n.groupName,
     };

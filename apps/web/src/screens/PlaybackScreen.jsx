@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext.jsx";
 import {
   createSessionNote,
   deleteSessionNote,
+  getMentionable,
   getSessionNotes,
   deleteRecording,
   getSessionVideos,
@@ -17,6 +18,9 @@ import { anglesPerPage, commonAspect, layoutAngles } from "../recording/angleLay
 import { JUMP_BEYOND_MS, speedFor } from "../recording/angleSync.js";
 import { angleTrims } from "../recording/angleTrims.js";
 import { useAutoRefresh } from "../hooks/useAutoRefresh.js";
+import { CommentText } from "../components/CommentText.jsx";
+import { MentionInput } from "../components/MentionInput.jsx";
+import { activeMentions } from "../components/mentions.js";
 
 // The page at /watch/:sessionId, or (with `live`) the same view shown over
 // a live session's page so watching doesn't leave the session: `live` is
@@ -268,6 +272,10 @@ function SessionPlayer({ recordings, sessionId, userId, onUploaded, videoTime, s
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [commentText, setCommentText] = useState("");
+  // The people picked from the "@" list for the comment being written, and
+  // everyone who can be picked.
+  const [commentMentions, setCommentMentions] = useState([]);
+  const [mentionable, setMentionable] = useState([]);
   const [commentsOpen, setCommentsOpen] = useState(false);
   // The angles (by panel) holding up playback until they've loaded enough
   // to play together, each marked on its own tile.
@@ -452,6 +460,15 @@ function SessionPlayer({ recordings, sessionId, userId, onUploaded, videoTime, s
 
   const startedAt = recordings[recordingIndex].startedAt;
 
+  // Who the "@" list offers. Without it, comments still work, just without it.
+  useEffect(() => {
+    let cancelled = false;
+    getMentionable(sessionId)
+      .then((members) => { if (!cancelled) setMentionable(members); })
+      .catch(() => { if (!cancelled) setMentionable([]); });
+    return () => { cancelled = true; };
+  }, [sessionId]);
+
   // Stamped with the moment on screen, so its dot lands where it was left.
   const postComment = async (event) => {
     event.preventDefault();
@@ -460,9 +477,11 @@ function SessionPlayer({ recordings, sessionId, userId, onUploaded, videoTime, s
     setPosting(true);
     setNotesError("");
     try {
-      await createSessionNote(sessionId, startedAt, body, Math.round(videoTime.current * 1000));
+      const mentions = activeMentions(body, commentMentions).map((member) => member.id);
+      await createSessionNote(sessionId, startedAt, body, Math.round(videoTime.current * 1000), mentions);
       setNotes(await getSessionNotes(sessionId, startedAt));
       setCommentText("");
+      setCommentMentions([]);
     } catch (err) {
       setNotesError(err.message);
     } finally {
@@ -1127,7 +1146,7 @@ function SessionPlayer({ recordings, sessionId, userId, onUploaded, videoTime, s
       <p className="playback-live-note" aria-live="polite">
         {liveNote && (
           <>
-            <strong>{liveNote.author}:</strong> "{liveNote.body}"
+            <strong>{liveNote.author}:</strong> "<CommentText body={liveNote.body} mentions={liveNote.mentions} userId={userId} />"
             {liveNote.canDelete && (
               <button type="button" className="playback-note-delete"
                 aria-label={`Delete comment by ${liveNote.author}`}
@@ -1188,10 +1207,12 @@ function SessionPlayer({ recordings, sessionId, userId, onUploaded, videoTime, s
       )}
       <div className="playback-comment-tools">
         <form className="playback-comment" onSubmit={postComment}>
-          <input value={commentText} maxLength={500}
-            placeholder={`Comment at ${formatTime(time * 1000)}`}
+          <MentionInput value={commentText} maxLength={500}
+            placeholder={`Comment at ${formatTime(time * 1000)}${mentionable.length ? " (@ to mention)" : ""}`}
             aria-label="New comment"
-            onChange={(event) => setCommentText(event.target.value)} />
+            members={mentionable}
+            onPick={(member) => setCommentMentions((current) => [...current, member])}
+            onChange={setCommentText} />
           <button type="submit" disabled={posting || !commentText.trim()}>
             {posting ? "Posting..." : "Post"}
           </button>
@@ -1228,7 +1249,9 @@ function SessionPlayer({ recordings, sessionId, userId, onUploaded, videoTime, s
                         <strong>{note.author}</strong>
                         <time>{formatTime(note.videoTimeMs)}</time>
                       </span>
-                      <span className="playback-comments-body">{note.body}</span>
+                      <span className="playback-comments-body">
+                        <CommentText body={note.body} mentions={note.mentions} userId={userId} />
+                      </span>
                     </button>
                   </li>
                 ))}

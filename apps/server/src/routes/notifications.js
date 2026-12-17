@@ -14,8 +14,10 @@ const WINDOW_DAYS = 30;
 // (session_notes), someone joining (group_members.joined_at), someone asking
 // to join (group_join_requests, for the group's admins only, while it waits)
 // and a practice going live (its first recording_session_members row, which
-// is whoever started it). Only other people's actions, from the user's own join onward,
-// over the last 30 days. Deleting a comment drops it from the feed too.
+// is whoever started it). A comment that @mentions the user shows as a
+// 'mention' instead of a 'comment' (session_note_mentions). Only other people's
+// actions, from the user's own join onward, over the last 30 days. Deleting a
+// comment drops it from the feed too.
 const FEED_SQL = `
   WITH mine AS (
     SELECT gm.group_id, gm.joined_at, gm.role
@@ -37,6 +39,23 @@ const FEED_SQL = `
       JOIN recording_sessions rs ON rs.id = n.session_id
       JOIN mine ON mine.group_id = rs.group_id
      WHERE n.user_id <> $1
+       AND n.created_at >= mine.joined_at
+       AND NOT EXISTS (
+         SELECT 1 FROM session_note_mentions m
+          WHERE m.note_id = n.note_id AND m.user_id = $1
+       )
+
+    UNION ALL
+
+    SELECT 'mention', 'mention-' || n.note_id,
+           n.created_at, n.user_id, rs.group_id,
+           rs.id, rs.name, rs.status, n.body, n.video_time_ms
+      FROM session_note_mentions m
+      JOIN session_notes n ON n.note_id = m.note_id
+      JOIN recording_sessions rs ON rs.id = n.session_id
+      JOIN mine ON mine.group_id = rs.group_id
+     WHERE m.user_id = $1
+       AND n.user_id <> $1
        AND n.created_at >= mine.joined_at
 
     UNION ALL
@@ -107,7 +126,7 @@ function publicNotification(row, seenAt) {
       status: row.session_status,
     };
   }
-  if (row.type === "comment") {
+  if (row.type === "comment" || row.type === "mention") {
     notification.comment = {
       body: row.body,
       videoTimeMs: Number(row.video_time_ms ?? 0),
@@ -119,14 +138,17 @@ function publicNotification(row, seenAt) {
 // The kinds the user's category switches in Settings let through. They
 // decide what shows in the feed; the separate push switch only decides
 // whether the phone also gets an alert.
-const TYPE_OF_KIND = { comments: "comment", joins: "join", sessions: "session" };
+// Mentions go with the comments switch, requests to join with the joins one.
+const TYPES_OF_KIND = {
+  comments: ["comment", "mention"],
+  joins: ["join", "request"],
+  sessions: ["session"],
+};
 
-function shownTypes(prefs) {
-  const types = Object.entries(TYPE_OF_KIND)
+export function shownTypes(prefs) {
+  return Object.entries(TYPES_OF_KIND)
     .filter(([kind]) => prefs?.[kind] !== false)
-    .map(([, type]) => type);
-  // Requests to join go with the joins switch.
-  return types.includes("join") ? [...types, "request"] : types;
+    .flatMap(([, types]) => types);
 }
 
 async function seenAtFor(userId) {
